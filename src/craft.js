@@ -37,13 +37,14 @@ export async function checkUpdates(server) {
  * By default allowAdminChanges is switched on for this one command only (via
  * Craft's CRAFT_* env override) so the update can write project config YAML.
  */
-export async function runUpdate(server, handles, { prefix, allowAdminChanges = true } = {}) {
+export async function runUpdate(server, handles, { prefix, allowAdminChanges = true, withExpired = false } = {}) {
   if (!handles.length) throw new Error('No handles to update.');
   const targets = handles.map(shq).join(' ');
   const env = allowAdminChanges ? 'CRAFT_ALLOW_ADMIN_CHANGES=true ' : '';
+  const expired = withExpired ? ' --with-expired=1' : '';
   return remoteOrThrow(
     server,
-    `${env}${php(server)} craft update ${targets} --backup=1 --interactive=0`,
+    `${env}${php(server)} craft update ${targets} --backup=1${expired} --interactive=0`,
     { stream: true, prefix },
   );
 }

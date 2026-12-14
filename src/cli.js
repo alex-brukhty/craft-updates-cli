@@ -21,7 +21,7 @@ function formatUpdates(updates) {
   const width = Math.max(...updates.map((u) => u.handle.length));
   return updates
     .map((u) => {
-      const note = u.note ? ` ${c(u.note.includes('critical') ? 'red' : 'dim', u.note)}` : '';
+      const note = u.note ? ` ${c(u.note.includes('critical') ? 'red' : /expired/i.test(u.note) ? 'yellow' : 'dim', u.note)}` : '';
       return `    ${u.handle.padEnd(width)}  ${c('dim', u.from)} → ${c('green', u.to)}${note}`;
     })
     .join('\n');
@@ -318,7 +318,7 @@ async function update(name, handles, opts) {
   const targets = wanted.filter((h) => !missing.includes(h));
   const pinnedOnly = pinned.filter((p) => !selected.some((u) => u.handle === bareHandle(p)));
 
-  console.log(`\nAbout to update ${c('bold', name)} (${server.user}@${server.ip}), with a database backup:`);
+  console.log(`\nAbout to update ${c('bold', name)} (${server.user}@${server.ip}), with a database backup${opts.withExpired ? c('yellow', ', including plugins with expired licenses') : ''}:`);
   if (selected.length) console.log(formatUpdates(selected));
   for (const p of pinnedOnly) console.log(`    ${p}`);
   console.log();
@@ -331,8 +331,8 @@ async function update(name, handles, opts) {
     }
   }
 
-  step(`Running php craft update ${targets.join(' ')} --backup=1 on ${name}…`);
-  await runUpdate(server, targets, { prefix, allowAdminChanges: opts.adminChanges });
+  step(`Running php craft update ${targets.join(' ')} --backup=1${opts.withExpired ? ' --with-expired=1' : ''} on ${name}…`);
+  await runUpdate(server, targets, { prefix, allowAdminChanges: opts.adminChanges, withExpired: opts.withExpired });
   ok('Update finished');
 
   if (!opts.commit) return warn('Skipping commit (--no-commit).');
@@ -436,6 +436,7 @@ export function run(argv) {
     .option('-m, --message <msg>', 'custom commit message')
     .option('--no-commit', 'run the update but do not commit')
     .option('--no-push', 'commit but do not push')
+    .option('--with-expired', 'also update plugins whose licenses have expired (passed to craft update)')
     .option('--no-admin-changes', "don't force allowAdminChanges=true for the update command")
     .option('--allow-dirty', 'update even if the server working tree has uncommitted changes')
     .action(action(update));

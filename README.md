@@ -68,6 +68,7 @@ Import checks every row before saving anything. If any row is invalid (bad name,
 | `-m, --message <msg>` | Custom commit message (default lists `handle from => to`) |
 | `--no-commit` | Run the update but don't commit |
 | `--no-push` | Commit but don't push |
+| `--with-expired` | Pass `--with-expired=1` to `craft update`, so plugins with expired licenses update too. Craft then shows a "license purchase required" notice in the control panel until the licenses are renewed. |
 | `--no-admin-changes` | Don't set `CRAFT_ALLOW_ADMIN_CHANGES=true` on the update command |
 | `--allow-dirty` | Update even if the server's working tree has uncommitted changes |
 
@@ -75,7 +76,7 @@ Import checks every row before saving anything. If any row is invalid (bad name,
 
 1. Runs `git status` in the Craft path on the server. It refuses to continue if the tree is dirty, so the commit only contains the update.
 2. Runs `php craft update` to list the available updates. With no handles given, shows a checklist, then asks for confirmation.
-3. Runs `CRAFT_ALLOW_ADMIN_CHANGES=true php craft update <handles...> --backup=1 --interactive=0`, streaming the output. The environment variable turns on `allowAdminChanges` for this one command, so Craft can write the project config YAML even on servers where it's normally off. If a project's `bootstrap.php` loads `.env` in a way that overwrites existing variables, the override is ignored.
+3. Runs `CRAFT_ALLOW_ADMIN_CHANGES=true php craft update <handles...> --backup=1 [--with-expired=1] --interactive=0`, streaming the output. The environment variable turns on `allowAdminChanges` for this one command, so Craft can write the project config YAML even on servers where it's normally off. If a project's `bootstrap.php` loads `.env` in a way that overwrites existing variables, the override is ignored.
 4. If that succeeded and files changed, runs `git add -A && git commit && git push` **on the server**.
 
 ## Server requirements
