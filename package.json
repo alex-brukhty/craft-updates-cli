@@ -1,0 +1,24 @@
+{
+  "name": "craft-update-cli",
+  "version": "0.1.0",
+  "description": "Check and update Craft CMS on remote servers over SSH, then commit and push the result.",
+  "type": "module",
+  "bin": {
+    "craft-update": "bin/craft-update.js"
+  },
+  "files": [
+    "bin",
+    "src"
+  ],
+  "engines": {
+    "node": ">=22.22.2"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@inquirer/prompts": "^10.0.0",
+    "commander": "^15.1.0"
+  }
+}
