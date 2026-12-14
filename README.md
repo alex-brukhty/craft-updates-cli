@@ -48,6 +48,18 @@ The wizard checks each answer as you go and asks again if it's invalid. It catch
 
 With no server, `check` and `update` open a picker: use the arrow keys to move, type to filter by name, host, user or path, and press Enter to choose. With no handles, `update` fetches the available updates and shows a checklist with nothing ticked. Space toggles an item and Enter confirms. Before anything runs, `update` lists what it is about to change and asks `Proceed? (y/N)`. The default is No. There is no `update all`, so nothing gets updated by accident. The pickers and the confirmation need an interactive terminal. In scripts or cron, pass the server and handles, and add `-y` to skip the confirmation.
 
+### Import and export (CSV)
+
+```sh
+craft-update export servers.csv        # or no file / - for stdout
+craft-update import servers.csv        # skips names that already exist
+craft-update import servers.csv --force --dry-run   # preview overwrites
+```
+
+The columns are `name,ip,user,key,path,port,php`. `port` (default 22) and `php` (default `php`) are optional, columns can be in any order, and headers like `host`, `SSH Key` and `Craft Path` are also accepted. Export writes key paths under your home folder as `~/...`, so the file works on another machine.
+
+Import checks every row before saving anything. If any row is invalid (bad name, relative path, `.pub` key, bad port, or a name repeated in the file), it lists them all and imports nothing. A key file that doesn't exist on this machine only gives a warning, so you can import first and copy the keys later.
+
 `update` options:
 
 | Option | |

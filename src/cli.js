@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { styleText } from 'node:util';
 import { Command, InvalidArgumentError } from 'commander';
@@ -9,6 +10,7 @@ import { remoteOrThrow } from './ssh.js';
 import { confirm } from '@inquirer/prompts';
 import { ALL, isPromptExit, pickServer, pickUpdates } from './pickers.js';
 import { createPrompter } from './prompt.js';
+import { parseCsv, toCsv } from './csv.js';
 
 const c = (style, text) => styleText(style, text, { stream: process.stdout });
 const ok = (msg) => console.log(`${c('green', '✔')} ${msg}`);
@@ -124,6 +126,108 @@ async function register(name, ip, user, sshKey, craftPath, opts, cmd) {
   saveServers(servers);
   ok(`Registered ${c('bold', values.name)} (${values.user}@${values.ip}:${opts.port} → ${values.craftPath})`);
   console.log(c('dim', `  saved to ${configPath()}`));
+}
+
+const CSV_COLUMNS = ['name', 'ip', 'user', 'key', 'path', 'port', 'php'];
+const CSV_ALIASES = { host: 'ip', hostname: 'ip', ssh_key: 'key', sshkey: 'key', craft_path: 'path', craftpath: 'path' };
+
+/** Store keys under the home directory as ~/... so the CSV works on other machines. */
+function portableKey(key) {
+  const home = os.homedir();
+  return key.startsWith(home + path.sep) ? `~${key.slice(home.length)}` : key;
+}
+
+function exportCsv(file, opts) {
+  const servers = loadServers();
+  const names = Object.keys(servers);
+  if (!names.length) throw new Error('No servers registered; nothing to export.');
+  const rows = [
+    CSV_COLUMNS,
+    ...names.map((n) => {
+      const s = servers[n];
+      return [n, s.ip, s.user, portableKey(s.key), s.path, s.port ?? 22, s.php ?? 'php'];
+    }),
+  ];
+  const csv = toCsv(rows);
+  if (!file || file === '-') return process.stdout.write(csv);
+  if (fs.existsSync(file) && !opts.force) throw new Error(`${file} already exists. Use --force to overwrite.`);
+  fs.writeFileSync(file, csv, { mode: 0o600 });
+  ok(`Exported ${names.length} server(s) to ${file}`);
+}
+
+function importCsv(file, opts) {
+  const text = file === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(file, 'utf8');
+  const [header, ...rows] = parseCsv(text);
+  if (!header) throw new Error(`${file} is empty.`);
+
+  const cols = header.map((h) => {
+    const k = h.trim().toLowerCase().replace(/[\s-]+/g, '_');
+    return CSV_ALIASES[k] ?? k;
+  });
+  const required = ['name', 'ip', 'user', 'key', 'path'];
+  const absent = required.filter((r) => !cols.includes(r));
+  if (absent.length) {
+    throw new Error(`Missing column(s): ${absent.join(', ')}. Expected header: ${CSV_COLUMNS.join(',')} (port and php are optional).`);
+  }
+
+  const servers = loadServers();
+  const validators = Object.fromEntries(registerFields({}, true).map((f) => [f.key, f.validate]));
+  const errors = [];
+  const warnings = [];
+  const incoming = {};
+
+  rows.forEach((cells, i) => {
+    const line = i + 2; // 1-based, after the header
+    const r = Object.fromEntries(cols.map((col, j) => [col, (cells[j] ?? '').trim()]));
+    const rowErrors = [
+      validators.name(r.name),
+      validators.ip(r.ip),
+      validators.user(r.user),
+      validators.craftPath(r.path),
+    ].filter(Boolean);
+
+    const keyError = validators.sshKey(r.key);
+    if (keyError?.startsWith('File not found')) warnings.push(`line ${line} (${r.name}): ${keyError}`);
+    else if (keyError) rowErrors.push(keyError);
+
+    const portNum = r.port ? Number(r.port) : 22;
+    if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) rowErrors.push(`Invalid port "${r.port}".`);
+    if (r.name && incoming[r.name]) rowErrors.push(`Duplicate name "${r.name}" in the file.`);
+
+    if (rowErrors.length) {
+      errors.push(`line ${line}${r.name ? ` (${r.name})` : ''}: ${rowErrors.join(' ')}`);
+      return;
+    }
+    incoming[r.name] = { ip: r.ip, user: r.user, key: resolveKey(r.key), path: r.path, port: portNum, php: r.php || 'php' };
+  });
+
+  if (errors.length) {
+    throw new Error(`Nothing imported; fix these rows first:\n${errors.map((e) => `    ${e}`).join('\n')}`);
+  }
+  if (!Object.keys(incoming).length) throw new Error(`${file} has no server rows.`);
+
+  const added = [];
+  const updated = [];
+  const skipped = [];
+  for (const [name, server] of Object.entries(incoming)) {
+    if (!servers[name]) added.push(name);
+    else if (opts.force) updated.push(name);
+    else {
+      skipped.push(name);
+      continue;
+    }
+    servers[name] = server;
+  }
+
+  for (const w of warnings) warn(w);
+  if (opts.dryRun) {
+    console.log(c('dim', 'Dry run; nothing saved.'));
+  } else if (added.length || updated.length) {
+    saveServers(servers);
+  }
+  if (added.length) ok(`${opts.dryRun ? 'Would add' : 'Added'} ${added.length}: ${added.join(', ')}`);
+  if (updated.length) ok(`${opts.dryRun ? 'Would overwrite' : 'Overwrote'} ${updated.length}: ${updated.join(', ')}`);
+  if (skipped.length) warn(`Skipped ${skipped.length} existing (use --force to overwrite): ${skipped.join(', ')}`);
 }
 
 function list() {
@@ -335,6 +439,21 @@ export function run(argv) {
     .option('--no-admin-changes', "don't force allowAdminChanges=true for the update command")
     .option('--allow-dirty', 'update even if the server working tree has uncommitted changes')
     .action(action(update));
+
+  program
+    .command('export')
+    .description('Export registered servers to CSV (stdout if no file is given)')
+    .argument('[file]', 'CSV file to write, or - for stdout')
+    .option('-f, --force', 'overwrite the file if it exists')
+    .action(action(exportCsv));
+
+  program
+    .command('import')
+    .description('Import servers from CSV (columns: name,ip,user,key,path[,port,php])')
+    .argument('<file>', 'CSV file to read, or - for stdin')
+    .option('-f, --force', 'overwrite servers that already exist')
+    .option('--dry-run', 'validate and show what would change without saving')
+    .action(action(importCsv));
 
   program
     .command('push')
